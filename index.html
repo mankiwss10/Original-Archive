@@ -1,0 +1,748 @@
+<!-- ... existing ... -->
+          firstLine: '좋은 글귀는 사람의 지혜이고, 그것은 하나의 가치이다.',
+          lastLine: '비록 이렇게 말뿐이 못하지만, 진심으로 응원한다.'
+        }
+      ];
+
+      // 애플리케이션 상태
+      const state = {
+        division: 'ALL',
+        subCategory: 'ALL',
+        role: 'ALL',
+        search: '',
+        activeWorkId: null,
+        fragments: [],
+        readIds: []
+      };
+
+      // 자주 쓰는 DOM 요소 참조
+      const dom = {
+        brandResetBtn: document.getElementById('brandResetBtn'),
+        openFragmentBoxBtn: document.getElementById('openFragmentBoxBtn'),
+        fragmentCountBadge: document.getElementById('fragmentCountBadge'),
+        themeToggleBtn: document.getElementById('themeToggleBtn'),
+        themeIconLabel: document.getElementById('themeIconLabel'),
+        divisionTabs: Array.from(document.querySelectorAll('.division-tab')),
+        statShownCount: document.getElementById('statShownCount'),
+        statReadCount: document.getElementById('statReadCount'),
+        statFragmentCount: document.getElementById('statFragmentCount'),
+        searchInput: document.getElementById('searchInput'),
+        clearSearchBtn: document.getElementById('clearSearchBtn'),
+        roleFilterSelect: document.getElementById('roleFilterSelect'),
+        resetFiltersBtn: document.getElementById('resetFiltersBtn'),
+        subCategoryBar: document.getElementById('subCategoryBar'),
+        workGrid: document.getElementById('workGrid'),
+        emptyState: document.getElementById('emptyState'),
+        emptyResetBtn: document.getElementById('emptyResetBtn'),
+        readerModal: document.getElementById('readerModal'),
+        readerScrollBody: document.getElementById('readerScrollBody'),
+        closeReaderBtn: document.getElementById('closeReaderBtn'),
+        readerNumBadge: document.getElementById('readerNumBadge'),
+        readerDivisionBadge: document.getElementById('readerDivisionBadge'),
+        readerSubCatBadge: document.getElementById('readerSubCatBadge'),
+        readerTitle: document.getElementById('readerTitle'),
+        readerSubtitle: document.getElementById('readerSubtitle'),
+        readerRoles: document.getElementById('readerRoles'),
+        readerTocList: document.getElementById('readerTocList'),
+        readerBodyStatusBadge: document.getElementById('readerBodyStatusBadge'),
+        readerPreface: document.getElementById('readerPreface'),
+        readerBodyHeading: document.getElementById('readerBodyHeading'),
+        readerBodyContent: document.getElementById('readerBodyContent'),
+        readerAfterwordSection: document.getElementById('readerAfterwordSection'),
+        readerAfterword: document.getElementById('readerAfterword'),
+        readerLineHighlights: document.getElementById('readerLineHighlights'),
+        fragmentNoteInput: document.getElementById('fragmentNoteInput'),
+        saveFragmentBtn: document.getElementById('saveFragmentBtn'),
+        toggleReadStatusBtn: document.getElementById('toggleReadStatusBtn'),
+        prevWorkBtn: document.getElementById('prevWorkBtn'),
+        nextWorkBtn: document.getElementById('nextWorkBtn'),
+        readerProgressIndicator: document.getElementById('readerProgressIndicator'),
+        fragmentModal: document.getElementById('fragmentModal'),
+        closeFragmentBtn: document.getElementById('closeFragmentBtn'),
+        fragmentListContainer: document.getElementById('fragmentListContainer'),
+        exportFragmentsBtn: document.getElementById('exportFragmentsBtn'),
+        clearFragmentsBtn: document.getElementById('clearFragmentsBtn'),
+        resetAllArchiveBtn: document.getElementById('resetAllArchiveBtn'),
+        toastBanner: document.getElementById('toastBanner')
+      };
+
+      let toastTimer = null;
+
+      // 토스트 메시지 표시 함수
+      function showToast(message) {
+        if (!dom.toastBanner) return;
+        dom.toastBanner.textContent = message;
+        dom.toastBanner.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          dom.toastBanner.classList.add('hidden');
+        }, 2600);
+      }
+
+      // 안전한 localStorage 읽기/쓰기
+      function loadStorageArray(key) {
+        try {
+          const raw = localStorage.getItem(key);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (err) {
+          console.warn('스토리지 읽기 오류:', err);
+          return [];
+        }
+      }
+
+      function saveStorageValue(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (err) {
+          console.warn('스토리지 저장 오류:', err);
+        }
+      }
+
+      // 테마 초기화 및 전환
+      function initTheme() {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEYS.theme);
+          const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = saved ? saved === 'dark' : prefersDark;
+          applyTheme(isDark);
+        } catch (err) {
+          applyTheme(false);
+        }
+      }
+
+      function applyTheme(isDark) {
+        const root = document.documentElement;
+        if (isDark) {
+          root.classList.add('dark');
+          if (dom.themeIconLabel) dom.themeIconLabel.textContent = '라이트';
+        } else {
+          root.classList.remove('dark');
+          if (dom.themeIconLabel) dom.themeIconLabel.textContent = '다크';
+        }
+        try {
+          localStorage.setItem(STORAGE_KEYS.theme, isDark ? 'dark' : 'light');
+        } catch (err) {
+          // 무시
+        }
+      }
+
+      // 대분류 뱃지 스타일 반환
+      function getDivisionBadgeStyle(division) {
+        if (division === 'CREATIVE') {
+          return {
+            label: '순수창작 · mankiwss',
+            cls: 'bg-accent-creativeSoft text-accent-creative dark:bg-amber-950/70 dark:text-amber-300'
+          };
+        }
+        return {
+          label: '좋은 글귀 · 메신저',
+          cls: 'bg-accent-messengerSoft text-accent-messenger dark:bg-emerald-950/70 dark:text-emerald-300'
+        };
+      }
+
+      // 현재 대분류에 맞는 세부 결 목록 반환
+      function getSubCategoriesForDivision(division) {
+        if (division === 'CREATIVE') {
+          return ['ALL', ...Object.values(SUBCAT_CREATIVE)];
+        }
+        if (division === 'MESSENGER') {
+          return ['ALL', ...Object.values(SUBCAT_MESSENGER)];
+        }
+        return [
+          'ALL',
+          ...Object.values(SUBCAT_CREATIVE),
+          ...Object.values(SUBCAT_MESSENGER)
+        ];
+      }
+
+      // 필터링된 원고 배열 반환
+      function getFilteredWorks() {
+        const q = state.search.trim().toLowerCase();
+        return WORKS.filter((work) => {
+          if (state.division !== 'ALL' && work.division !== state.division) {
+            return false;
+          }
+          if (state.subCategory !== 'ALL' && work.subCategory !== state.subCategory) {
+            return false;
+          }
+          if (state.role !== 'ALL' && !work.roles.includes(state.role)) {
+            return false;
+          }
+          if (q) {
+            const haystack = [
+              work.code,
+              work.title,
+              work.englishTitle,
+              work.subCategory,
+              work.roles.join(' '),
+              work.preface,
+              work.bodySummary,
+              work.afterword
+            ]
+              .join(' ')
+              .toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      // 대분류 탭 활성 스타일 업데이트
+      function updateDivisionTabs() {
+        dom.divisionTabs.forEach((btn) => {
+          const isActive = btn.dataset.division === state.division;
+          if (isActive) {
+            btn.className = 'division-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-ink-900 text-paper-50 dark:bg-paper-50 dark:text-ink-900';
+          } else {
+            btn.className = 'division-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-paper-100 dark:bg-neutral-900 text-ink-700 dark:text-neutral-300 hover:bg-paper-200 dark:hover:bg-neutral-800 border border-paper-200 dark:border-neutral-800';
+          }
+        });
+      }
+
+      // 세부 결 칩 바 렌더링
+      function renderSubCategoryBar() {
+        if (!dom.subCategoryBar) return;
+        const cats = getSubCategoriesForDivision(state.division);
+        if (!cats.includes(state.subCategory)) {
+          state.subCategory = 'ALL';
+        }
+        dom.subCategoryBar.innerHTML = cats
+          .map((cat) => {
+            const active = state.subCategory === cat;
+            const label = cat === 'ALL' ? '세부 결 전체' : cat;
+            const cls = active
+              ? 'px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition bg-accent-creative text-white'
+              : 'px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition bg-paper-100 dark:bg-neutral-900 text-ink-700 dark:text-neutral-300 hover:bg-paper-200 dark:hover:bg-neutral-800 border border-paper-200 dark:border-neutral-800';
+            return `<button type="button" data-subcat="${escapeHtml(cat)}" class="${cls}">${escapeHtml(label)}</button>`;
+          })
+          .join('');
+      }
+
+      // HTML 특수문자 이스케이프
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // 요약 발췌 생성
+      function makeExcerpt(text, maxLen = 115) {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim();
+        if (clean.length <= maxLen) return clean;
+        return clean.slice(0, maxLen).trim() + '…';
+      }
+
+      // 통계 배지 업데이트
+      function updateStats(shownCount) {
+        if (dom.statShownCount) dom.statShownCount.textContent = String(shownCount);
+        if (dom.statReadCount) dom.statReadCount.textContent = `${state.readIds.length}/${WORKS.length}`;
+        if (dom.statFragmentCount) dom.statFragmentCount.textContent = String(state.fragments.length);
+        if (dom.fragmentCountBadge) dom.fragmentCountBadge.textContent = String(state.fragments.length);
+      }
+
+      // 원고 카드 그리드 렌더링
+      function renderWorksGrid() {
+        const filtered = getFilteredWorks();
+        updateStats(filtered.length);
+
+        if (!dom.workGrid || !dom.emptyState) return;
+
+        if (filtered.length === 0) {
+          dom.workGrid.innerHTML = '';
+          dom.emptyState.classList.remove('hidden');
+          return;
+        }
+
+        dom.emptyState.classList.add('hidden');
+        dom.workGrid.innerHTML = filtered
+          .map((work) => {
+            const divStyle = getDivisionBadgeStyle(work.division);
+            const isRead = state.readIds.includes(work.id);
+            const excerptSource = work.bodyOmitted ? `${work.preface} ${work.afterword}` : `${work.preface} ${work.bodySummary}`;
+            const statusTag = work.bodyOmitted
+              ? '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-100/80 text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">본문 생략 · 머리말/작가의 말 중심</span>'
+              : '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-stone-200/70 text-ink-700 dark:bg-neutral-800 dark:text-neutral-300">순수창작 수록</span>';
+
+            return `
+              <article class="group rounded-2xl bg-white dark:bg-neutral-900/90 border border-paper-200 dark:border-neutral-800 hover:border-ink-500/50 dark:hover:border-neutral-600 p-4 sm:p-5 flex flex-col justify-between gap-4 transition shadow-xs hover:shadow-md">
+                <div class="space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-xs font-bold text-ink-500 dark:text-neutral-400">#${escapeHtml(work.code)}</span>
+                      <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md ${divStyle.cls}">${escapeHtml(divStyle.label)}</span>
+                    </div>
+                    ${
+                      isRead
+                        ? '<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">읽음</span>'
+                        : ''
+                    }
+                  </div>
+
+                  <div>
+                    <h2 class="font-serif text-base sm:text-lg font-bold text-ink-900 dark:text-neutral-100 leading-snug break-words">
+                      ${escapeHtml(work.title)}
+                    </h2>
+                    <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span class="text-[11px] text-ink-500 dark:text-neutral-400">${escapeHtml(work.subCategory)}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap gap-1">
+                    ${work.roles
+                      .map(
+                        (r) =>
+                          `<span class="text-[11px] px-2 py-0.5 rounded-md bg-paper-100 dark:bg-neutral-800 text-ink-700 dark:text-neutral-300 font-medium">${escapeHtml(r)}</span>`
+                      )
+                      .join('')}
+                  </div>
+
+                  <p class="text-xs sm:text-sm text-ink-700 dark:text-neutral-300 leading-relaxed line-clamp-3">
+                    ${escapeHtml(makeExcerpt(excerptSource, 125))}
+                  </p>
+                </div>
+
+                <div class="pt-3 border-t border-paper-200/80 dark:border-neutral-800 flex items-center justify-between gap-2">
+                  ${statusTag}
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" data-quick-save="${work.id}" class="px-2.5 py-1.5 rounded-xl bg-paper-100 dark:bg-neutral-800 hover:bg-paper-200 dark:hover:bg-neutral-700 text-xs font-semibold text-ink-700 dark:text-neutral-200 transition">
+                      조각 담기
+                    </button>
+                    <button type="button" data-open-reader="${work.id}" class="px-3 py-1.5 rounded-xl bg-ink-900 dark:bg-paper-50 text-paper-50 dark:text-ink-900 hover:opacity-90 text-xs font-semibold transition">
+                      깊이 읽기
+                    </button>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+      }
+
+      // 읽음 상태 기록 추가
+      function markAsRead(workId) {
+        if (!state.readIds.includes(workId)) {
+          state.readIds.push(workId);
+          saveStorageValue(STORAGE_KEYS.readIds, state.readIds);
+          renderWorksGrid();
+        }
+      }
+
+      // 깊이 읽기 모달 열기
+      function openReaderModal(workId) {
+        const work = WORKS.find((w) => w.id === Number(workId));
+        if (!work || !dom.readerModal) return;
+
+        state.activeWorkId = work.id;
+        markAsRead(work.id);
+
+        const divStyle = getDivisionBadgeStyle(work.division);
+        dom.readerNumBadge.textContent = `#${work.code}`;
+        dom.readerDivisionBadge.className = `px-2.5 py-0.5 rounded-md ${divStyle.cls}`;
+        dom.readerDivisionBadge.textContent = divStyle.label;
+        dom.readerSubCatBadge.textContent = work.subCategory;
+        dom.readerTitle.textContent = work.title;
+        dom.readerSubtitle.textContent = `${work.englishTitle} · 총 36권 중 ${work.code}번째 원고`;
+
+        dom.readerRoles.innerHTML = work.roles
+          .map(
+            (r) =>
+              `<span class="px-2.5 py-1 rounded-lg bg-paper-100 dark:bg-neutral-900 border border-paper-200 dark:border-neutral-800 text-xs font-semibold text-ink-700 dark:text-neutral-200">${escapeHtml(r)}</span>`
+          )
+          .join('');
+
+        dom.readerTocList.innerHTML = work.toc
+          .map(
+            (item) =>
+              `<li class="px-2.5 py-1 rounded-md bg-white dark:bg-neutral-950 border border-paper-200 dark:border-neutral-800 text-xs font-medium text-ink-700 dark:text-neutral-300">${escapeHtml(item)}</li>`
+          )
+          .join('');
+
+        if (work.bodyOmitted) {
+          dom.readerBodyStatusBadge.className = 'text-[11px] px-2.5 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200';
+          dom.readerBodyStatusBadge.textContent = '본문 생략 · 제목·머리말·작가의 말 중심';
+          dom.readerBodyHeading.innerHTML = '<span class="w-1.5 h-4 rounded-full bg-amber-500"></span>본문 상태 (본문 생략)';
+        } else {
+          dom.readerBodyStatusBadge.className = 'text-[11px] px-2.5 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200';
+          dom.readerBodyStatusBadge.textContent = '순수창작 수록 원고';
+          dom.readerBodyHeading.innerHTML = '<span class="w-1.5 h-4 rounded-full bg-accent-messenger"></span>본문';
+        }
+
+        dom.readerPreface.textContent = work.preface;
+        dom.readerBodyContent.textContent = work.bodySummary;
+        dom.readerAfterword.textContent = work.afterword;
+
+        dom.readerLineHighlights.innerHTML = `
+          <div class="rounded-xl bg-paper-100 dark:bg-neutral-900 border border-paper-200 dark:border-neutral-800 p-3">
+            <div class="text-[11px] font-bold text-ink-500 dark:text-neutral-400 mb-1">첫 문장</div>
+            <p class="text-xs sm:text-sm text-ink-900 dark:text-neutral-100 leading-relaxed">${escapeHtml(work.firstLine)}</p>
+          </div>
+          <div class="rounded-xl bg-paper-100 dark:bg-neutral-900 border border-paper-200 dark:border-neutral-800 p-3">
+            <div class="text-[11px] font-bold text-ink-500 dark:text-neutral-400 mb-1">맺음 문장</div>
+            <p class="text-xs sm:text-sm text-ink-900 dark:text-neutral-100 leading-relaxed">${escapeHtml(work.lastLine)}</p>
+          </div>
+        `;
+
+        if (dom.fragmentNoteInput) dom.fragmentNoteInput.value = '';
+        if (dom.readerProgressIndicator) dom.readerProgressIndicator.textContent = `${work.id} / ${WORKS.length}`;
+
+        const isRead = state.readIds.includes(work.id);
+        if (dom.toggleReadStatusBtn) {
+          dom.toggleReadStatusBtn.textContent = isRead ? '읽음 표시 해제' : '읽음으로 표시';
+        }
+
+        dom.readerModal.classList.remove('hidden');
+        dom.readerModal.classList.add('flex');
+        if (dom.readerScrollBody) dom.readerScrollBody.scrollTop = 0;
+      }
+
+      function closeReaderModal() {
+        if (!dom.readerModal) return;
+        dom.readerModal.classList.add('hidden');
+        dom.readerModal.classList.remove('flex');
+        state.activeWorkId = null;
+      }
+
+      // 조각 함에 조각 추가
+      function addFragment(workId, customNote = '') {
+        const work = WORKS.find((w) => w.id === Number(workId));
+        if (!work) return;
+
+        const quoteText = customNote.trim() || work.firstLine || makeExcerpt(work.preface, 90);
+        const entry = {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          workId: work.id,
+          code: work.code,
+          title: work.title,
+          division: work.division,
+          roles: work.roles,
+          quote: quoteText,
+          savedAt: new Date().toLocaleString('ko-KR')
+        };
+
+        state.fragments.unshift(entry);
+        saveStorageValue(STORAGE_KEYS.fragments, state.fragments);
+        updateStats(getFilteredWorks().length);
+        showToast(`《${work.title}》 조각이 조각 함에 담겼습니다.`);
+      }
+
+      // 조각 함 모달 렌더링 및 열기
+      function renderFragmentList() {
+        if (!dom.fragmentListContainer) return;
+        if (state.fragments.length === 0) {
+          dom.fragmentListContainer.innerHTML = `
+            <div class="rounded-xl border border-dashed border-paper-200 dark:border-neutral-800 p-8 text-center space-y-1.5">
+              <p class="text-sm font-semibold text-ink-900 dark:text-neutral-100">아직 담긴 생각 조각이 없습니다.</p>
+              <p class="text-xs text-ink-500 dark:text-neutral-400">원고 카드의 ‘조각 담기’나 깊이 읽기 창에서 문장과 메모를 모아 보세요.</p>
+            </div>
+          `;
+          return;
+        }
+
+        dom.fragmentListContainer.innerHTML = state.fragments
+          .map(
+            (frag) => `
+              <div class="rounded-xl bg-white dark:bg-neutral-900 border border-paper-200 dark:border-neutral-800 p-4 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-bold text-ink-900 dark:text-neutral-100">
+                    #${escapeHtml(frag.code)} ${escapeHtml(frag.title)}
+                  </div>
+                  <button type="button" data-delete-fragment="${escapeHtml(frag.id)}" class="text-xs text-red-600 dark:text-red-400 hover:underline font-medium">
+                    삭제
+                  </button>
+                </div>
+                <p class="text-xs sm:text-sm text-ink-700 dark:text-neutral-200 leading-relaxed whitespace-pre-line">${escapeHtml(frag.quote)}</p>
+                <div class="text-[11px] text-ink-500 dark:text-neutral-400">${escapeHtml(frag.savedAt)}</div>
+              </div>
+            `
+          )
+          .join('');
+      }
+
+      function openFragmentModal() {
+        if (!dom.fragmentModal) return;
+        renderFragmentList();
+        dom.fragmentModal.classList.remove('hidden');
+        dom.fragmentModal.classList.add('flex');
+      }
+
+      function closeFragmentModal() {
+        if (!dom.fragmentModal) return;
+        dom.fragmentModal.classList.add('hidden');
+        dom.fragmentModal.classList.remove('flex');
+      }
+
+      // 조각 목록 텍스트 복사 (iframe 호환 execCommand 사용)
+      function copyFragmentsToClipboard() {
+        if (state.fragments.length === 0) {
+          showToast('복사할 조각이 없습니다.');
+          return;
+        }
+        const text = state.fragments
+          .map((f, idx) => `[${idx + 1}] #${f.code} ${f.title} (${f.savedAt})\n${f.quote}`)
+          .join('\n\n---\n\n');
+
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+
+        let copied = false;
+        try {
+          copied = document.execCommand('copy');
+        } catch (err) {
+          copied = false;
+        }
+        document.body.removeChild(textarea);
+
+        if (copied) {
+          showToast('조각 함 내용이 클립보드에 복사되었습니다.');
+        } else {
+          showToast('복사 권한을 확인해 주세요.');
+        }
+      }
+
+      // 필터 전체 초기화
+      function resetAllFilters() {
+        state.division = 'ALL';
+        state.subCategory = 'ALL';
+        state.role = 'ALL';
+        state.search = '';
+        if (dom.searchInput) dom.searchInput.value = '';
+        if (dom.clearSearchBtn) dom.clearSearchBtn.classList.add('hidden');
+        if (dom.roleFilterSelect) dom.roleFilterSelect.value = 'ALL';
+        updateDivisionTabs();
+        renderSubCategoryBar();
+        renderWorksGrid();
+      }
+
+      // 이벤트 리스너 등록
+      function bindEvents() {
+        if (dom.brandResetBtn) {
+          dom.brandResetBtn.addEventListener('click', () => {
+            resetAllFilters();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            showToast('전체 36편 아카이브로 돌아왔습니다.');
+          });
+        }
+
+        if (dom.themeToggleBtn) {
+          dom.themeToggleBtn.addEventListener('click', () => {
+            const isDark = document.documentElement.classList.contains('dark');
+            applyTheme(!isDark);
+          });
+        }
+
+        if (dom.openFragmentBoxBtn) {
+          dom.openFragmentBoxBtn.addEventListener('click', openFragmentModal);
+        }
+        if (dom.closeFragmentBtn) {
+          dom.closeFragmentBtn.addEventListener('click', closeFragmentModal);
+        }
+        if (dom.fragmentModal) {
+          dom.fragmentModal.addEventListener('click', (e) => {
+            if (e.target === dom.fragmentModal) closeFragmentModal();
+          });
+        }
+
+        dom.divisionTabs.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.division = btn.dataset.division || 'ALL';
+            state.subCategory = 'ALL';
+            updateDivisionTabs();
+            renderSubCategoryBar();
+            renderWorksGrid();
+          });
+        });
+
+        if (dom.subCategoryBar) {
+          dom.subCategoryBar.addEventListener('click', (e) => {
+            const chip = e.target.closest('button[data-subcat]');
+            if (!chip) return;
+            state.subCategory = chip.dataset.subcat || 'ALL';
+            renderSubCategoryBar();
+            renderWorksGrid();
+          });
+        }
+
+        if (dom.searchInput) {
+          dom.searchInput.addEventListener('input', (e) => {
+            state.search = e.target.value || '';
+            if (dom.clearSearchBtn) {
+              dom.clearSearchBtn.classList.toggle('hidden', state.search.length === 0);
+            }
+            renderWorksGrid();
+          });
+        }
+
+        if (dom.clearSearchBtn) {
+          dom.clearSearchBtn.addEventListener('click', () => {
+            state.search = '';
+            if (dom.searchInput) dom.searchInput.value = '';
+            dom.clearSearchBtn.classList.add('hidden');
+            renderWorksGrid();
+          });
+        }
+
+        if (dom.roleFilterSelect) {
+          dom.roleFilterSelect.addEventListener('change', (e) => {
+            state.role = e.target.value || 'ALL';
+            renderWorksGrid();
+          });
+        }
+
+        if (dom.resetFiltersBtn) {
+          dom.resetFiltersBtn.addEventListener('click', () => {
+            resetAllFilters();
+            showToast('필터가 초기화되었습니다.');
+          });
+        }
+
+        if (dom.emptyResetBtn) {
+          dom.emptyResetBtn.addEventListener('click', resetAllFilters);
+        }
+
+        if (dom.workGrid) {
+          dom.workGrid.addEventListener('click', (e) => {
+            const openBtn = e.target.closest('button[data-open-reader]');
+            if (openBtn) {
+              openReaderModal(openBtn.dataset.openReader);
+              return;
+            }
+            const saveBtn = e.target.closest('button[data-quick-save]');
+            if (saveBtn) {
+              addFragment(saveBtn.dataset.quickSave);
+            }
+          });
+        }
+
+        if (dom.closeReaderBtn) {
+          dom.closeReaderBtn.addEventListener('click', closeReaderModal);
+        }
+        if (dom.readerModal) {
+          dom.readerModal.addEventListener('click', (e) => {
+            if (e.target === dom.readerModal) closeReaderModal();
+          });
+        }
+
+        if (dom.prevWorkBtn) {
+          dom.prevWorkBtn.addEventListener('click', () => {
+            if (!state.activeWorkId) return;
+            const prevId = state.activeWorkId > 1 ? state.activeWorkId - 1 : WORKS.length;
+            openReaderModal(prevId);
+          });
+        }
+
+        if (dom.nextWorkBtn) {
+          dom.nextWorkBtn.addEventListener('click', () => {
+            if (!state.activeWorkId) return;
+            const nextId = state.activeWorkId < WORKS.length ? state.activeWorkId + 1 : 1;
+            openReaderModal(nextId);
+          });
+        }
+
+        if (dom.saveFragmentBtn) {
+          dom.saveFragmentBtn.addEventListener('click', () => {
+            if (!state.activeWorkId) return;
+            const note = dom.fragmentNoteInput ? dom.fragmentNoteInput.value : '';
+            addFragment(state.activeWorkId, note);
+            if (dom.fragmentNoteInput) dom.fragmentNoteInput.value = '';
+          });
+        }
+
+        if (dom.toggleReadStatusBtn) {
+          dom.toggleReadStatusBtn.addEventListener('click', () => {
+            if (!state.activeWorkId) return;
+            const idx = state.readIds.indexOf(state.activeWorkId);
+            if (idx >= 0) {
+              state.readIds.splice(idx, 1);
+              showToast('읽음 표시를 해제했습니다.');
+            } else {
+              state.readIds.push(state.activeWorkId);
+              showToast('읽음으로 표시했습니다.');
+            }
+            saveStorageValue(STORAGE_KEYS.readIds, state.readIds);
+            renderWorksGrid();
+            const isReadNow = state.readIds.includes(state.activeWorkId);
+            dom.toggleReadStatusBtn.textContent = isReadNow ? '읽음 표시 해제' : '읽음으로 표시';
+          });
+        }
+
+        if (dom.fragmentListContainer) {
+          dom.fragmentListContainer.addEventListener('click', (e) => {
+            const delBtn = e.target.closest('button[data-delete-fragment]');
+            if (!delBtn) return;
+            const targetId = delBtn.dataset.deleteFragment;
+            state.fragments = state.fragments.filter((f) => f.id !== targetId);
+            saveStorageValue(STORAGE_KEYS.fragments, state.fragments);
+            renderFragmentList();
+            updateStats(getFilteredWorks().length);
+            showToast('조각을 삭제했습니다.');
+          });
+        }
+
+        if (dom.exportFragmentsBtn) {
+          dom.exportFragmentsBtn.addEventListener('click', copyFragmentsToClipboard);
+        }
+
+        if (dom.clearFragmentsBtn) {
+          dom.clearFragmentsBtn.addEventListener('click', () => {
+            if (state.fragments.length === 0) {
+              showToast('비울 조각이 없습니다.');
+              return;
+            }
+            state.fragments = [];
+            saveStorageValue(STORAGE_KEYS.fragments, state.fragments);
+            renderFragmentList();
+            updateStats(getFilteredWorks().length);
+            showToast('조각 함을 모두 비웠습니다.');
+          });
+        }
+
+        if (dom.resetAllArchiveBtn) {
+          dom.resetAllArchiveBtn.addEventListener('click', () => {
+            state.fragments = [];
+            state.readIds = [];
+            saveStorageValue(STORAGE_KEYS.fragments, []);
+            saveStorageValue(STORAGE_KEYS.readIds, []);
+            renderFragmentList();
+            renderWorksGrid();
+            showToast('읽음 및 조각 기록을 초기화했습니다.');
+          });
+        }
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            closeReaderModal();
+            closeFragmentModal();
+          }
+        });
+      }
+
+      // 앱 시작
+      function init() {
+        initTheme();
+        state.fragments = loadStorageArray(STORAGE_KEYS.fragments);
+        state.readIds = loadStorageArray(STORAGE_KEYS.readIds);
+        bindEvents();
+        updateDivisionTabs();
+        renderSubCategoryBar();
+        renderWorksGrid();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
